@@ -3,6 +3,7 @@ import "./globals.css";
 import { getDict } from "@/i18n/server";
 import { I18nProvider } from "@/i18n/client";
 import { SwRegister } from "@/components/SwRegister";
+import Script from "next/script";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { d } = await getDict();
@@ -27,6 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           {children}
         </I18nProvider>
         <SwRegister />
+        <Script src="/_vercel/insights/script.js" strategy="afterInteractive" />
       </body>
     </html>
   );
