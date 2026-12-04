@@ -9,8 +9,11 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   const raw = await req.text();
   if (raw.length > 512 * 1024) return NextResponse.json({ error: "too large" }, { status: 413 });
-  if (!mmConfigured() || !verifySaspaySignature(raw, req.headers.get("x-webhook-signature"), req.headers.get("x-webhook-timestamp")))
-    return NextResponse.json({ error: "invalid signature" }, { status: 401 });
+  // Appel non signé (test de SasPay à l'enregistrement, ou tiers) : on répond OK mais on n'agit pas.
+  if (!mmConfigured() || !verifySaspaySignature(raw, req.headers.get("x-webhook-signature"), req.headers.get("x-webhook-timestamp"))) {
+    console.warn("[mm-webhook] appel non signé ignoré");
+    return NextResponse.json({ ok: true, ignored: "unsigned" });
+  }
   let evt: { event?: string; data?: { id?: string } };
   try { evt = JSON.parse(raw); } catch { return NextResponse.json({ error: "invalid json" }, { status: 400 }); }
   const type = String(evt.event ?? req.headers.get("x-webhook-event") ?? "");
@@ -24,4 +27,9 @@ export async function POST(req: NextRequest) {
     console.error("[mm-webhook]", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "processing failed" }, { status: 500 });
   }
+}
+
+/** Vérification de disponibilité de l'adresse (aucune action). */
+export async function GET() {
+  return NextResponse.json({ ok: true });
 }
