@@ -12,6 +12,7 @@ export default async function MorePage() {
   const items = [
     { href: "/app/customers", label: d.nav.customers, icon: ICONS.customers, show: true },
     { href: "/app/products", label: d.nav.products, icon: ICONS.products, show: true },
+    { href: "/app/shop", label: d.shop.nav, icon: ICONS.sales, show: true },
     { href: "/app/pricing", label: d.nav.pricing, icon: ICONS.pricing, show: isManager },
     { href: "/app/forecast", label: d.nav.forecast, icon: ICONS.forecast, show: isManager },
     { href: "/app/coach", label: d.nav.coach, icon: ICONS.coach, show: isManager },
