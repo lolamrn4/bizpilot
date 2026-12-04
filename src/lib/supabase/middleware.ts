@@ -2,7 +2,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/env";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED = ["/app", "/admin", "/onboarding", "/reset-password", "/api/export", "/api/backup", "/api/ai", "/api/billing/checkout", "/api/billing/change", "/api/billing/portal", "/api/billing/status"];
+const PROTECTED = ["/app", "/admin", "/onboarding", "/reset-password", "/api/export", "/api/backup", "/api/ai", "/api/billing/checkout", "/api/billing/change", "/api/billing/portal", "/api/billing/status", "/api/billing/mm-checkout", "/api/billing/mm-sync"];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
