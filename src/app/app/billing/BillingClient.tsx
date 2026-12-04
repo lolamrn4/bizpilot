@@ -15,8 +15,8 @@ type PaddleJs = {
 };
 declare global { interface Window { Paddle?: PaddleJs } }
 
-export function BillingClient({ grid, billing, businessCurrency, configured, clientToken, env }: {
-  grid: Record<PaidPlan, Record<string, number | null>>; billing: Billing; businessCurrency: string; configured: boolean; clientToken: string; env: string;
+export function BillingClient({ grid, billing, businessCurrency, configured, clientToken, env, mmEnabled = false }: {
+  grid: Record<PaidPlan, Record<string, number | null>>; billing: Billing; businessCurrency: string; configured: boolean; clientToken: string; env: string; mmEnabled?: boolean;
 }) {
   const { d, lang } = useI18n();
   const router = useRouter();
@@ -24,6 +24,8 @@ export function BillingClient({ grid, billing, businessCurrency, configured, cli
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [mmMonths, setMmMonths] = useState<1 | 12>(1);
+  const [mmCur, setMmCur] = useState<"GNF" | "XOF">(businessCurrency === "XOF" ? "XOF" : "GNF");
   const date = (iso: string | null) => (iso ? new Intl.DateTimeFormat(lang === "fr" ? "fr-FR" : "en-US", { dateStyle: "long" }).format(new Date(iso)) : "");
   const activeSub = billing.has_paddle && ["active", "trialing", "past_due"].includes(billing.status);
 
@@ -57,6 +59,40 @@ export function BillingClient({ grid, billing, businessCurrency, configured, cli
     }, 3000);
     return () => clearInterval(t);
   }, [sp, d, router]);
+
+  // Retour de SasPay : on revérifie côté serveur, jamais d'activation sur la seule page de retour.
+  useEffect(() => {
+    if (sp.get("mm") !== "1") return;
+    setMsg({ kind: "info", text: d.billing.mmWaiting });
+    let n = 0, stop = false;
+    (async () => {
+      while (!stop && n < 24) {
+        n++;
+        await fetch("/api/billing/mm-sync", { method: "POST" }).catch(() => null);
+        const r = await fetch("/api/billing/status", { cache: "no-store" }).then((x) => x.json()).catch(() => null);
+        if (r && r.provider === "saspay" && r.effective_plan && r.effective_plan !== "free") {
+          setMsg({ kind: "ok", text: fmt(d.billing.mmActivated, { plan: d.plans[r.effective_plan as PaidPlan], date: date(r.current_period_end) }) });
+          router.replace("/app/billing");
+          router.refresh();
+          return;
+        }
+        await new Promise((ok) => setTimeout(ok, 5000));
+      }
+      if (!stop) setMsg({ kind: "info", text: d.billing.mmWaitingLong });
+    })();
+    return () => { stop = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp]);
+
+  async function payMM(plan: PaidPlan) {
+    setMsg(null);
+    setBusy("mm-" + plan);
+    const r = await fetch("/api/billing/mm-checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ plan, months: mmMonths, currency: mmCur }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.url) { window.location.href = j.url; return; }
+    setBusy(null);
+    setMsg({ kind: "error", text: j.error ?? d.billing.mmUnavailable });
+  }
 
   async function choose(plan: PaidPlan) {
     setMsg(null);
@@ -103,6 +139,8 @@ export function BillingClient({ grid, billing, businessCurrency, configured, cli
       {billing.status === "past_due" && <p className="alert-error">{d.billing.pastDue}</p>}
       {billing.scheduled_change === "cancel" && billing.scheduled_change_at && <p className="alert-warn">{fmt(d.billing.cancelScheduled, { date: date(billing.scheduled_change_at) })}</p>}
       {billing.has_paddle && billing.status === "active" && !billing.scheduled_change && billing.current_period_end && <p className="text-sm text-ink-600">{fmt(d.billing.renews, { date: date(billing.current_period_end) })}</p>}
+      {billing.provider === "saspay" && billing.current_period_end && eff !== "free" && <p className="alert-info">{fmt(d.billing.mmPass, { date: date(billing.current_period_end) })}</p>}
+      {billing.provider === "owner" && <p className="alert-ok">{d.billing.ownerPlan}</p>}
       {!billing.has_paddle && billing.provider === "test_manuel" && billing.current_period_end && eff !== "free" && <p className="alert-info">{fmt(d.billing.testPlan, { date: date(billing.current_period_end) })}</p>}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -134,6 +172,36 @@ export function BillingClient({ grid, billing, businessCurrency, configured, cli
         })}
       </div>
       <p className="text-xs text-ink-500">{d.billing.chargedNote}</p>
+      {mmEnabled && !activeSub && billing.provider !== "owner" && (
+        <div className="card space-y-3 p-5" data-testid="mm-section">
+          <div>
+            <h2 className="text-lg font-bold">{d.billing.mmTitle}</h2>
+            <p className="text-sm text-ink-600">{d.billing.mmSubtitle}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {([1, 12] as const).map((m) => (
+              <button key={m} type="button" className={mmMonths === m ? "btn-primary" : "btn-secondary"} onClick={() => setMmMonths(m)}>{m === 12 ? d.billing.mmYear : d.billing.mmMonth}</button>
+            ))}
+            {(["GNF", "XOF"] as const).map((c) => (
+              <button key={c} type="button" className={mmCur === c ? "btn-primary" : "btn-secondary"} onClick={() => setMmCur(c)}>{c === "XOF" ? "FCFA" : c}</button>
+            ))}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {PAID_PLANS.map((p) => {
+              const monthly = grid[p][mmCur];
+              if (!monthly) return null;
+              const amount = Math.round(monthly * (mmMonths === 12 ? 10 : 1));
+              return (
+                <button key={p} type="button" className="btn-secondary flex flex-col items-start text-left" disabled={busy !== null} onClick={() => payMM(p)} data-testid={`mm-${p}`}>
+                  <span className="font-bold">{d.plans[p]}{billing.provider === "saspay" && eff === p ? ` · ${d.billing.mmExtend}` : ""}</span>
+                  <span className="text-sm">{busy === "mm-" + p ? d.common.loading : fmt(d.billing.mmPay, { amount: formatMoney(amount, mmCur, lang) })}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {billing.has_paddle && configured && (
         <button type="button" className="btn-secondary" onClick={manage} disabled={busy !== null}>{busy === "portal" ? d.common.loading : d.billing.manage}</button>
       )}
